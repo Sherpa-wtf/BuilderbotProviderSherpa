@@ -13,6 +13,7 @@ import {
     MessageUpsertType,
     isJidGroup,
     isJidBroadcast,
+    fetchLatestWaWebVersion,
 } from 'baileys'
 import makeWASocketOther from 'baileys'
 
@@ -32,4 +33,5 @@ export {
     MessageUpsertType,
     isJidGroup,
     isJidBroadcast,
+    fetchLatestWaWebVersion,
 }
