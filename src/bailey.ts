@@ -46,6 +46,7 @@ import { QrChallengeStore } from "./qrChallenge";
 import qrImage from "qr-image";
 import type { BaileyGlobalVendorArgs } from "./type";
 import { resolveWaVersion } from "./waVersion";
+import { OfflineBatchPuller, type OfflineBatchNode } from "./offlineBatch";
 import {
   baileyCleanNumber,
   baileyIsPossibleNumber,
@@ -606,6 +607,30 @@ class BaileysProvider extends ProviderClass<WASocket> {
         }) as WASocket["sendMessage"];
       }
       this.vendor = sock;
+
+      // Baileys pide un solo lote de 100 pendientes al reconectar: con mas,
+      // WhatsApp no manda <ib><offline/> y el socket queda sin recibir nada
+      // (ver offlineBatch.ts). Se siguen pidiendo lotes hasta vaciar la cola.
+      const offlineBatchPuller = new OfflineBatchPuller({
+        requestBatch: (count) =>
+          sock.sendNode({
+            tag: "ib",
+            attrs: {},
+            content: [{ tag: "offline_batch", attrs: { count: String(count) } }],
+          }),
+        isCurrent: () =>
+          socketGeneration === this.socketGeneration && !this.lifecycleStopped,
+        log: (line) => this.logger.log(`[${new Date().toISOString()}] ${line}`),
+      });
+      const socketEvents = (sock as { ws?: { on?: Function } }).ws;
+      if (typeof socketEvents?.on === "function") {
+        socketEvents.on("CB:ib,,offline_preview", (node: unknown) =>
+          offlineBatchPuller.onPreview(node as OfflineBatchNode)
+        );
+        socketEvents.on("CB:ib,,offline", () => offlineBatchPuller.onComplete());
+        socketEvents.on("frame", (frame: unknown) => offlineBatchPuller.onFrame(frame));
+      }
+
       if (
         this.globalVendorArgs.usePairingCode &&
         !sock.authState.creds.registered
@@ -661,6 +686,7 @@ class BaileysProvider extends ProviderClass<WASocket> {
 
           /** Connection closed for various reasons */
           if (connection === "close") {
+            offlineBatchPuller.stop();
             this.qrChallenges.invalidate(socketGeneration);
             this.reportLifecycle(statusCode === DisconnectReason.loggedOut ? "requires_link" : "disconnected", statusCode);
             this.logger.log(
