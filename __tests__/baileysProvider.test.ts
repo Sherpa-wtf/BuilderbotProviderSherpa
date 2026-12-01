@@ -32,6 +32,7 @@ jest.mock('../src/baileyWrapper', () => ({
         writeToFile: jest.fn(),
         bind: jest.fn(),
     }),
+    fetchLatestWaWebVersion: jest.fn(async () => ({ version: [2, 3000, 1056670190], isLatest: true })),
     makeWASocketOther: jest.fn().mockImplementation(() => ({
         ev: { on: jest.fn() },
         onWhatsApp: jest.fn(async () => [{ exists: true }]),
@@ -1524,5 +1525,27 @@ describe('#BaileysProvider', () => {
             expect(useMultiFileAuthState).toHaveBeenCalled()
             // Store is no longer used, so we don't check for makeInMemoryStore
         })
+    })
+})
+
+describe('versión de WhatsApp Web al conectar', () => {
+    beforeEach(() => {
+        require('../src/waVersion').resetWaVersionCache()
+        require('../src/baileyWrapper').makeCacheableSignalKeyStore = jest.fn()
+        ;(makeWASocketOther as jest.Mock).mockClear()
+    })
+
+    test('anuncia la versión viva de WhatsApp Web y no la quemada en baileys', async () => {
+        const provider = new BaileysProvider({})
+        await provider['initVendor']()
+        const opts = (makeWASocketOther as jest.Mock).mock.calls.at(-1)?.[0] as any
+        expect(opts.version).toEqual([2, 3000, 1056670190])
+    })
+
+    test('respeta la versión pasada por configuración', async () => {
+        const provider = new BaileysProvider({ version: [2, 3000, 1056616254] } as any)
+        await provider['initVendor']()
+        const opts = (makeWASocketOther as jest.Mock).mock.calls.at(-1)?.[0] as any
+        expect(opts.version).toEqual([2, 3000, 1056616254])
     })
 })

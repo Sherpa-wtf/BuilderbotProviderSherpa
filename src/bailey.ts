@@ -36,6 +36,7 @@ import {
   getAggregateVotesInPollMessage,
   makeCacheableSignalKeyStore,
   makeWASocketOther,
+  fetchLatestWaWebVersion,
   proto,
   useMultiFileAuthState,
 } from "./baileyWrapper";
@@ -44,6 +45,7 @@ import { OfflineReplayWindow } from "./offlineReplay";
 import { QrChallengeStore } from "./qrChallenge";
 import qrImage from "qr-image";
 import type { BaileyGlobalVendorArgs } from "./type";
+import { resolveWaVersion } from "./waVersion";
 import {
   baileyCleanNumber,
   baileyIsPossibleNumber,
@@ -548,6 +550,14 @@ class BaileysProvider extends ProviderClass<WASocket> {
       this.initVendor().then((v) => this.listenOnEvents(v));
     }
 
+    // WhatsApp corta con 405 las versiones viejas (30-nov-2026): nunca usar la
+    // constante interna de baileys.
+    const waVersion = await resolveWaVersion({
+      configured: this.globalVendorArgs.version,
+      fetchLatest: () => fetchLatestWaWebVersion(),
+      log: (message) => this.logger.log(`[${new Date().toISOString()}] ${message}`),
+    });
+
     if (socketGeneration !== this.socketGeneration || this.lifecycleStopped) return;
     try {
       const sock = makeWASocketOther({
@@ -577,6 +587,7 @@ class BaileysProvider extends ProviderClass<WASocket> {
           return false;
         },
         ...this.globalVendorArgs,
+        version: waVersion,
       });
 
       const sendMessage = sock.sendMessage?.bind(sock);
