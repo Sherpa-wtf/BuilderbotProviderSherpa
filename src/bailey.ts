@@ -979,9 +979,13 @@ class BaileysProvider extends ProviderClass<WASocket> {
 
             if (
               this.offlineReplayWindow.capturesLiveNotify() &&
-              !messageCtx?.key?.fromMe &&
-              !this.isNonIndividualChat(messageCtx?.key?.remoteJid ?? "")
+              !messageCtx?.key?.fromMe
             ) {
+              // Con la ventana abierta un chat no individual no se rescata ni se
+              // deja pasar al flujo normal: se descarta.
+              if (this.isNonIndividualChat(messageCtx?.key?.remoteJid ?? "")) {
+                continue;
+              }
               if (messageCtx?.key?.id) {
                 this.offlineReplayWindow.capture(messageCtx, "notify");
               }

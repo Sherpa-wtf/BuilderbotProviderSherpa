@@ -975,8 +975,10 @@ describe('#BaileysProvider', () => {
                 )
             })
 
-            test.each(chatNoIndividual)('no captura el notify de %s', async (_caso, remoteJid) => {
+            test.each(chatNoIndividual)('no captura ni emite el notify de %s', async (_caso, remoteJid) => {
                 ;(provider.emit as jest.Mock).mockClear()
+                // El baileyIsValidNumber real solo descarta @g.us: difusiones y canales pasan.
+                ;(require('../src/utils').baileyIsValidNumber as jest.Mock).mockReturnValue(true)
                 provider['offlineReplayWindow'].open(true)
 
                 await provider['busEvents']()[0].func({
@@ -990,7 +992,7 @@ describe('#BaileysProvider', () => {
                     type: 'notify',
                 })
 
-                expect(provider.emit).not.toHaveBeenCalledWith(OFFLINE_REPLAY_MESSAGE_EVENT, expect.anything())
+                expect(provider.emit).not.toHaveBeenCalled()
                 expect(provider['offlineReplayWindow'].wasCaptured('no-individual-notify')).toBe(false)
             })
         })
