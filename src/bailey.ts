@@ -842,25 +842,35 @@ class BaileysProvider extends ProviderClass<WASocket> {
    * vuelve nunca. Con la ventana cerrada se reabre una tardia en vez de
    * perderlo; lo que no se puede reenviar queda al menos logueado con su id.
    */
+  /**
+   * El replay solo rescata chats 1:1. Grupos, difusiones, canales y los estados de
+   * los contactos (status@broadcast, que baileys 7.0.2 emite al reconectar) no
+   * tienen que espejarse al CRM ni llegarle al bot como si fueran del contacto.
+   */
+  private isNonIndividualChat(remoteJid: string): boolean {
+    return (
+      isJidGroup(remoteJid) ||
+      isJidBroadcast(remoteJid) ||
+      remoteJid.endsWith("@newsletter")
+    );
+  }
+
   private routeOfflineAppend(message: WAMessage): void {
     const messageId = message?.key?.id;
-    if (this.offlineReplayWindow.isActive()) {
+    const remoteJid = message?.key?.remoteJid ?? "";
+    const isNonIndividual = this.isNonIndividualChat(remoteJid);
+    if (this.offlineReplayWindow.isActive() && !isNonIndividual) {
       this.offlineReplayWindow.capture(message, "append");
       return;
     }
 
-    const remoteJid = message?.key?.remoteJid ?? "";
     let motivo: string | null = null;
-    if (this.globalVendorArgs.offlineReplayEnabled !== true) {
+    if (isNonIndividual) {
+      motivo = "chat_no_individual";
+    } else if (this.globalVendorArgs.offlineReplayEnabled !== true) {
       motivo = "replay_deshabilitado";
     } else if (!message?.message || message?.messageStubType) {
       motivo = "sin_contenido";
-    } else if (
-      isJidGroup(remoteJid) ||
-      isJidBroadcast(remoteJid) ||
-      remoteJid.endsWith("@newsletter")
-    ) {
-      motivo = "chat_no_individual";
     }
     if (motivo) {
       this.logger.log(
@@ -971,6 +981,11 @@ class BaileysProvider extends ProviderClass<WASocket> {
               this.offlineReplayWindow.capturesLiveNotify() &&
               !messageCtx?.key?.fromMe
             ) {
+              // Con la ventana abierta un chat no individual no se rescata ni se
+              // deja pasar al flujo normal: se descarta.
+              if (this.isNonIndividualChat(messageCtx?.key?.remoteJid ?? "")) {
+                continue;
+              }
               if (messageCtx?.key?.id) {
                 this.offlineReplayWindow.capture(messageCtx, "notify");
               }
