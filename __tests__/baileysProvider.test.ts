@@ -941,6 +941,60 @@ describe('#BaileysProvider', () => {
             expect(provider.emit).not.toHaveBeenCalledWith('message', expect.anything())
         })
 
+        describe('ventana de replay activa con chats que no son individuales', () => {
+            // Desde baileys 7.0.2 los estados de los contactos (`<status>`) llegan como
+            // messages.upsert de status@broadcast, muchas veces justo al reconectar.
+            const chatNoIndividual = [
+                ['un estado de un contacto', 'status@broadcast'],
+                ['una lista de difusion', '12345@broadcast'],
+                ['un grupo', '123-456@g.us'],
+                ['un canal', '120363@newsletter'],
+            ]
+
+            afterEach(() => provider['offlineReplayWindow'].open(false))
+
+            test.each(chatNoIndividual)('no captura el append de %s', async (_caso, remoteJid) => {
+                ;(provider.emit as jest.Mock).mockClear()
+                const logSpy = jest.spyOn(provider['logger'], 'log').mockImplementation(() => undefined)
+                provider['offlineReplayWindow'].open(true)
+
+                await provider['busEvents']()[0].func({
+                    messages: [
+                        {
+                            key: { id: 'no-individual-append', remoteJid, participant: '5491100000000@s.whatsapp.net', fromMe: false },
+                            messageTimestamp: 1_000,
+                            message: { conversation: 'contenido' },
+                        },
+                    ],
+                    type: 'append',
+                })
+
+                expect(provider.emit).not.toHaveBeenCalled()
+                expect(logSpy).toHaveBeenCalledWith(
+                    expect.stringMatching(/BAILEYS_APPEND_SIN_VENTANA.*no-individual-append.*chat_no_individual/)
+                )
+            })
+
+            test.each(chatNoIndividual)('no captura el notify de %s', async (_caso, remoteJid) => {
+                ;(provider.emit as jest.Mock).mockClear()
+                provider['offlineReplayWindow'].open(true)
+
+                await provider['busEvents']()[0].func({
+                    messages: [
+                        {
+                            key: { id: 'no-individual-notify', remoteJid, participant: '5491100000000@s.whatsapp.net', fromMe: false },
+                            messageTimestamp: 1_001,
+                            message: { conversation: 'contenido' },
+                        },
+                    ],
+                    type: 'notify',
+                })
+
+                expect(provider.emit).not.toHaveBeenCalledWith(OFFLINE_REPLAY_MESSAGE_EVENT, expect.anything())
+                expect(provider['offlineReplayWindow'].wasCaptured('no-individual-notify')).toBe(false)
+            })
+        })
+
         describe('append sin ventana activa (caso Cazala)', () => {
             const appendMessage = (id: string, extra: Record<string, unknown> = {}) => ({
                 key: { id, remoteJid: '1234567890@s.whatsapp.net', fromMe: false },
