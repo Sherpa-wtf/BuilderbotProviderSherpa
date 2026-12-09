@@ -1463,6 +1463,46 @@ describe('#BaileysProvider', () => {
         })
     })
 
+    describe('busEvents - call', () => {
+        // Evento `call` tal como lo arma baileys 7.2.0 (Socket/messages-recv.js, handleCall).
+        const llamada = (status: string, extra: Record<string, unknown> = {}) => ({
+            chatId: '5491100000000@s.whatsapp.net',
+            from: '5491100000000@s.whatsapp.net',
+            callerPn: '5491100000000@s.whatsapp.net',
+            id: 'CALL-1',
+            date: new Date('2026-12-09T12:00:00Z'),
+            offline: false,
+            status,
+            isVideo: false,
+            isGroup: false,
+            ...extra,
+        })
+        const callEvent = () => provider['busEvents']().find(({ event }) => event === 'call')!
+        // ProviderClass esta automockeado: emit es el mismo jest.fn en todas las instancias.
+        beforeEach(() => (provider.emit as jest.Mock).mockClear())
+
+        test('un offer se reenvia como mensaje con la llamada completa', async () => {
+            const emit = jest.spyOn(provider, 'emit')
+            const offer = llamada('offer', { groupJid: undefined })
+
+            await callEvent().func([offer] as any)
+
+            expect(utils.generateRefProvider).toHaveBeenCalledWith('_event_call_')
+            expect(emit).toHaveBeenCalledWith('message', expect.objectContaining({ from: phoneNumber, call: offer }))
+        })
+
+        test.each(['accept', 'reject', 'terminate', 'timeout'])(
+            '%s no se reenvia: lo sigue el bot escuchando el socket',
+            async (status) => {
+                const emit = jest.spyOn(provider, 'emit')
+
+                await callEvent().func([llamada(status)] as any)
+
+                expect(emit).not.toHaveBeenCalledWith('message', expect.anything())
+            }
+        )
+    })
+
     describe('cierre de la ventana de replay al cortar el lifecycle', () => {
         afterEach(() => jest.useRealTimers())
 

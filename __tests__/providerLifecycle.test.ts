@@ -537,23 +537,20 @@ describe('provider lifecycle and current QR only', () => {
     expect(accepted.writeHead).toHaveBeenCalledWith(200, expect.anything())
   })
 
-  test('pide lotes offline al socket real hasta recibir <offline> y deja de pedir al cerrar', async () => {
-    const ws = new EventEmitter()
-    const sendNode = jest.fn(async () => undefined)
-    ;(makeWASocketOther as jest.Mock).mockImplementationOnce(() => ({ ...makeSocket(), ws, sendNode }))
-    await (provider as any).initVendor()
-    ws.emit('CB:ib,,offline_preview', { tag: 'ib', attrs: {}, content: [{ tag: 'offline_preview', attrs: { count: '250' } }] })
-    for (let i = 0; i < 100; i++) ws.emit('frame', { tag: 'message', attrs: { id: `m${i}`, offline: '1' } })
-    expect(sendNode).toHaveBeenCalledTimes(1)
-    expect(sendNode).toHaveBeenCalledWith({ tag: 'ib', attrs: {}, content: [{ tag: 'offline_batch', attrs: { count: '100' } }] })
-    ws.emit('CB:ib,,offline', { tag: 'ib', attrs: {}, content: [{ tag: 'offline', attrs: { count: '250' } }] })
-    for (let i = 100; i < 300; i++) ws.emit('frame', { tag: 'message', attrs: { id: `m${i}`, offline: '1' } })
-    expect(sendNode).toHaveBeenCalledTimes(1)
-
-    ws.emit('CB:ib,,offline_preview', { tag: 'ib', attrs: {}, content: [{ tag: 'offline_preview', attrs: { count: '500' } }] })
-    ;(provider.vendor as any).ev.emit('connection.update', { connection: 'close', lastDisconnect: { error: { output: { statusCode: 408 } } } })
-    for (let i = 0; i < 200; i++) ws.emit('frame', { tag: 'message', attrs: { id: `n${i}`, offline: '1' } })
-    expect(sendNode).toHaveBeenCalledTimes(1)
+  test('no pide lotes offline por su cuenta: desde baileys 7.2.0 los pide Baileys', async () => {
+    jest.useFakeTimers()
+    try {
+      const ws = new EventEmitter()
+      const sendNode = jest.fn(async () => undefined)
+      ;(makeWASocketOther as jest.Mock).mockImplementationOnce(() => ({ ...makeSocket(), ws, sendNode }))
+      await (provider as any).initVendor()
+      ws.emit('CB:ib,,offline_preview', { tag: 'ib', attrs: {}, content: [{ tag: 'offline_preview', attrs: { count: '250' } }] })
+      for (let i = 0; i < 100; i++) ws.emit('frame', { tag: 'message', attrs: { id: `m${i}`, offline: '1' } })
+      jest.advanceTimersByTime(10_000)
+      expect(sendNode).not.toHaveBeenCalled()
+    } finally {
+      jest.useRealTimers()
+    }
   })
 
   test('un socket sin ws (otra version de Baileys) no rompe la conexion', async () => {
