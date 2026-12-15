@@ -526,6 +526,39 @@ describe('#BaileysProvider', () => {
             )
         })
 
+        test('un adjunto con cita también la manda (imagen respondiendo una llamada)', async () => {
+            const vendorSend = jest.fn(async () => ({ key: { id: 'nuevo' } })) as any
+            provider.vendor.sendMessage = vendorSend
+            ;(utils.generalDownload as jest.MockedFunction<typeof utils.generalDownload>).mockResolvedValueOnce('foto.jpg')
+            ;(jest.spyOn(mime, 'lookup') as any).mockReturnValueOnce('image/jpeg')
+
+            await provider.sendMessage(phoneNumber, 'mirá', { media: 'https://x/foto.jpg', quoted: callQuote } as any)
+
+            expect(vendorSend).toHaveBeenCalledWith(phoneNumber, {
+                image: { url: 'foto.jpg' },
+                caption: 'mirá',
+                contextInfo: {
+                    stanzaId: '00981265E50AE3F3BF0C33A71BF182CC',
+                    participant: phoneNumber,
+                    quotedMessage: callQuote.message,
+                },
+            })
+        })
+
+        test('un documento citando un texto se lo deja armar a Baileys', async () => {
+            const vendorSend = jest.fn(async () => ({ key: { id: 'nuevo' } })) as any
+            provider.vendor.sendMessage = vendorSend
+            const textQuote = { key: { id: '3EB0', fromMe: true }, message: { conversation: 'Hola' } }
+
+            await provider.sendFile(phoneNumber, 'poliza.pdf', '', quotedForChat(textQuote, phoneNumber))
+
+            expect(vendorSend).toHaveBeenCalledWith(
+                phoneNumber,
+                expect.objectContaining({ fileName: 'poliza.pdf' }),
+                { quoted: { ...textQuote, key: { ...textQuote.key, remoteJid: phoneNumber } } },
+            )
+        })
+
         test('sin cita el texto sale como siempre', async () => {
             const vendorSend = jest.fn(async () => ({ key: { id: 'nuevo' } })) as any
             provider.vendor.sendMessage = vendorSend

@@ -1474,18 +1474,18 @@ class BaileysProvider extends ProviderClass<WASocket> {
    * @example await sendMessage('+XXXXXXXXXXX', 'https://dominio.com/imagen.jpg' | 'img/imagen.jpg')
    */
 
-  sendMedia = async (number: string, imageUrl: string, text: string) => {
+  sendMedia = async (number: string, imageUrl: string, text: string, quoted?: WAMessage) => {
     const fileDownloaded = await utils.generalDownload(imageUrl);
     const mimeType = mime.lookup(fileDownloaded);
     if (`${mimeType}`.includes("image"))
-      return this.sendImage(number, fileDownloaded, text);
+      return this.sendImage(number, fileDownloaded, text, quoted);
     if (`${mimeType}`.includes("video"))
-      return this.sendVideo(number, fileDownloaded, text);
+      return this.sendVideo(number, fileDownloaded, text, quoted);
     if (`${mimeType}`.includes("audio")) {
       const fileOpus = await utils.convertAudio(fileDownloaded);
-      return this.sendAudio(number, fileOpus);
+      return this.sendAudio(number, fileOpus, quoted);
     }
-    return this.sendFile(number, fileDownloaded, text);
+    return this.sendFile(number, fileDownloaded, text, quoted);
   };
 
   /**
@@ -1495,12 +1495,12 @@ class BaileysProvider extends ProviderClass<WASocket> {
    * @param {*} text
    * @returns
    */
-  sendImage = async (number: string, filePath: string, text: any) => {
+  sendImage = async (number: string, filePath: string, text: any, quoted?: WAMessage) => {
     const payload: AnyMediaMessageContent = {
       image: { url: filePath },
       caption: text,
     };
-    return this.sendVendorMessage(number, payload);
+    return this.sendQuotedVendorMessage(number, payload, quoted);
   };
 
   /**
@@ -1513,14 +1513,15 @@ class BaileysProvider extends ProviderClass<WASocket> {
   sendVideo = async (
     number: string,
     filePath: PathOrFileDescriptor,
-    text: any
+    text: any,
+    quoted?: WAMessage
   ) => {
     const payload: AnyMediaMessageContent = {
       video: readFileSync(filePath),
       caption: text,
       gifPlayback: this.globalVendorArgs.gifPlayback,
     };
-    return this.sendVendorMessage(number, payload);
+    return this.sendQuotedVendorMessage(number, payload, quoted);
   };
 
   /**
@@ -1532,12 +1533,12 @@ class BaileysProvider extends ProviderClass<WASocket> {
    * @example await sendMessage('+XXXXXXXXXXX', 'audio.mp3')
    */
 
-  sendAudio = async (number: string, audioUrl: string) => {
+  sendAudio = async (number: string, audioUrl: string, quoted?: WAMessage) => {
     const payload: AnyMediaMessageContent = {
       audio: { url: audioUrl },
       ptt: true,
     };
-    return this.sendVendorMessage(number, payload);
+    return this.sendQuotedVendorMessage(number, payload, quoted);
   };
 
   /**
@@ -1548,6 +1549,17 @@ class BaileysProvider extends ProviderClass<WASocket> {
    */
   sendText = async (number: string, message: string, quoted?: WAMessage) => {
     const payload: AnyMessageContent = { text: message };
+    return this.sendQuotedVendorMessage(number, payload, quoted);
+  };
+
+  /**
+   * Envía el mensaje citando `quoted` si viene (texto o adjunto); sin cita, igual que sendVendorMessage.
+   */
+  private sendQuotedVendorMessage = async (
+    number: string,
+    payload: AnyMessageContent,
+    quoted?: WAMessage,
+  ) => {
     if (!quoted) return this.sendVendorMessage(number, payload);
     if (baileysCanQuote(quoted)) return this.sendVendorMessage(number, payload, { quoted });
     // Una llamada (`callLogMesssage`, con tres "s") Baileys no la reconoce como mensaje y la cita saldría vacía:
@@ -1567,7 +1579,7 @@ class BaileysProvider extends ProviderClass<WASocket> {
    * @example await sendMessage('+XXXXXXXXXXX', './document/file.pdf')
    */
 
-  sendFile = async (number: string, filePath: string, text: string) => {
+  sendFile = async (number: string, filePath: string, text: string, quoted?: WAMessage) => {
     const mimeType = mime.lookup(filePath);
     const fileName = basename(filePath);
 
@@ -1578,7 +1590,7 @@ class BaileysProvider extends ProviderClass<WASocket> {
       caption: text,
     };
 
-    return this.sendVendorMessage(number, payload);
+    return this.sendQuotedVendorMessage(number, payload, quoted);
   };
 
   /**
@@ -1634,8 +1646,11 @@ class BaileysProvider extends ProviderClass<WASocket> {
     const number = baileyCleanNumber(`${numberIn}`);
     if (options.buttons?.length)
       return this.sendButtons(number, message, options.buttons);
-    if (options.media) return this.sendMedia(number, options.media, message);
     const quoted = quotedForChat(options.quoted, number);
+    if (options.media) {
+      if (quoted) return this.sendMedia(number, options.media, message, quoted);
+      return this.sendMedia(number, options.media, message);
+    }
     if (quoted) return this.sendText(number, message, quoted);
     return this.sendText(number, message);
   };
