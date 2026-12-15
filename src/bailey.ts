@@ -124,6 +124,28 @@ export interface ProviderLifecycleEvent {
   phoneNumber?: string;
 }
 
+/**
+ * Respuesta citando otro mensaje (`options.quoted`). Antes el texto salía sin la cita: `sendMessage` la ignoraba.
+ * Baileys arma la cita con el id, quién mandó el citado (`fromMe` / `participant`) y su contenido; si falta el chat
+ * se usa el del destino, y sin contenido va un texto vacío para que la cita igual lleve el id.
+ */
+/** Baileys solo cita contenidos cuyo campo es `conversation` o contiene "Message" (ver getContentType). */
+export const baileysCanQuote = (quoted: WAMessage): boolean =>
+  Object.keys(quoted.message || {}).some(
+    (field) => field === "conversation" || field.includes("Message"),
+  );
+
+export const quotedForChat = (quoted: unknown, remoteJid: string): WAMessage | undefined => {
+  const candidate = quoted as Partial<WAMessage> | null | undefined;
+  const id = candidate?.key?.id;
+  if (typeof id !== "string" || !id.trim()) return undefined;
+  return {
+    ...candidate,
+    key: { ...candidate.key, id: id.trim(), remoteJid: candidate.key?.remoteJid || remoteJid },
+    message: candidate.message || { conversation: "" },
+  } as WAMessage;
+};
+
 class BaileysProvider extends ProviderClass<WASocket> {
   private readonly qrInstanceId = randomUUID();
   private lifecycleStopped = false;
@@ -1524,9 +1546,18 @@ class BaileysProvider extends ProviderClass<WASocket> {
    * @param {string} message
    * @returns
    */
-  sendText = async (number: string, message: string) => {
+  sendText = async (number: string, message: string, quoted?: WAMessage) => {
     const payload: AnyMessageContent = { text: message };
-    return this.sendVendorMessage(number, payload);
+    if (!quoted) return this.sendVendorMessage(number, payload);
+    if (baileysCanQuote(quoted)) return this.sendVendorMessage(number, payload, { quoted });
+    // Una llamada (`callLogMesssage`, con tres "s") Baileys no la reconoce como mensaje y la cita saldría vacía:
+    // el contextInfo se arma acá, igual al que arma Baileys.
+    const ownJid = String((this.vendor as any)?.user?.id ?? "").replace(/:\d+@/, "@");
+    const participant = quoted.key.fromMe ? ownJid : quoted.key.participant || quoted.key.remoteJid;
+    return this.sendVendorMessage(number, {
+      ...payload,
+      contextInfo: { stanzaId: quoted.key.id, participant, quotedMessage: quoted.message },
+    } as AnyMessageContent);
   };
 
   /**
@@ -1604,6 +1635,8 @@ class BaileysProvider extends ProviderClass<WASocket> {
     if (options.buttons?.length)
       return this.sendButtons(number, message, options.buttons);
     if (options.media) return this.sendMedia(number, options.media, message);
+    const quoted = quotedForChat(options.quoted, number);
+    if (quoted) return this.sendText(number, message, quoted);
     return this.sendText(number, message);
   };
 
