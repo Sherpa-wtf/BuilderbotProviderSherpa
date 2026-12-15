@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
 import { BaileysProvider } from '../src'
+import { quotedForChat } from '../src/bailey'
 import path from 'path'
 import { IStickerOptions } from 'wa-sticker-formatter'
 import fs from 'fs'
@@ -476,6 +477,95 @@ describe('#BaileysProvider', () => {
                 },
                 { quoted: null }
             )
+        })
+    })
+
+    describe('respuesta citando otro mensaje', () => {
+        const callQuote = {
+            key: { id: '00981265E50AE3F3BF0C33A71BF182CC', fromMe: false },
+            message: { callLogMesssage: { isVideo: false, callOutcome: 0, durationSecs: 16 } },
+        }
+
+        test('quotedForChat completa el chat y el contenido que falten', () => {
+            expect(quotedForChat({ key: { id: ' 0098ABC ', fromMe: false } }, 'x@s.whatsapp.net')).toEqual({
+                key: { id: '0098ABC', fromMe: false, remoteJid: 'x@s.whatsapp.net' },
+                message: { conversation: '' },
+            })
+            expect(quotedForChat({ key: {} }, 'x@s.whatsapp.net')).toBeUndefined()
+            expect(quotedForChat(undefined, 'x@s.whatsapp.net')).toBeUndefined()
+        })
+
+        test('sendMessage manda la cita a Baileys en vez de ignorarla', async () => {
+            const vendorSend = jest.fn(async () => ({ key: { id: 'nuevo' } })) as any
+            provider.vendor.sendMessage = vendorSend
+
+            await provider.sendMessage(phoneNumber, 'esa', { quoted: callQuote } as any)
+
+            // Baileys no reconoce `callLogMesssage` como mensaje: el contextInfo va armado a mano.
+            expect(vendorSend).toHaveBeenCalledWith(phoneNumber, {
+                text: 'esa',
+                contextInfo: {
+                    stanzaId: '00981265E50AE3F3BF0C33A71BF182CC',
+                    participant: phoneNumber,
+                    quotedMessage: callQuote.message,
+                },
+            })
+        })
+
+        test('un texto citado se lo deja armar a Baileys', async () => {
+            const vendorSend = jest.fn(async () => ({ key: { id: 'nuevo' } })) as any
+            provider.vendor.sendMessage = vendorSend
+            const textQuote = { key: { id: '3EB0', fromMe: false }, message: { conversation: 'Hola' } }
+
+            await provider.sendMessage(phoneNumber, 'ok', { quoted: textQuote } as any)
+
+            expect(vendorSend).toHaveBeenCalledWith(
+                phoneNumber,
+                { text: 'ok' },
+                { quoted: { ...textQuote, key: { ...textQuote.key, remoteJid: phoneNumber } } },
+            )
+        })
+
+        test('un adjunto con cita también la manda (imagen respondiendo una llamada)', async () => {
+            const vendorSend = jest.fn(async () => ({ key: { id: 'nuevo' } })) as any
+            provider.vendor.sendMessage = vendorSend
+            ;(utils.generalDownload as jest.MockedFunction<typeof utils.generalDownload>).mockResolvedValueOnce('foto.jpg')
+            ;(jest.spyOn(mime, 'lookup') as any).mockReturnValueOnce('image/jpeg')
+
+            await provider.sendMessage(phoneNumber, 'mirá', { media: 'https://x/foto.jpg', quoted: callQuote } as any)
+
+            expect(vendorSend).toHaveBeenCalledWith(phoneNumber, {
+                image: { url: 'foto.jpg' },
+                caption: 'mirá',
+                contextInfo: {
+                    stanzaId: '00981265E50AE3F3BF0C33A71BF182CC',
+                    participant: phoneNumber,
+                    quotedMessage: callQuote.message,
+                },
+            })
+        })
+
+        test('un documento citando un texto se lo deja armar a Baileys', async () => {
+            const vendorSend = jest.fn(async () => ({ key: { id: 'nuevo' } })) as any
+            provider.vendor.sendMessage = vendorSend
+            const textQuote = { key: { id: '3EB0', fromMe: true }, message: { conversation: 'Hola' } }
+
+            await provider.sendFile(phoneNumber, 'poliza.pdf', '', quotedForChat(textQuote, phoneNumber))
+
+            expect(vendorSend).toHaveBeenCalledWith(
+                phoneNumber,
+                expect.objectContaining({ fileName: 'poliza.pdf' }),
+                { quoted: { ...textQuote, key: { ...textQuote.key, remoteJid: phoneNumber } } },
+            )
+        })
+
+        test('sin cita el texto sale como siempre', async () => {
+            const vendorSend = jest.fn(async () => ({ key: { id: 'nuevo' } })) as any
+            provider.vendor.sendMessage = vendorSend
+
+            await provider.sendMessage(phoneNumber, 'hola', {} as any)
+
+            expect(vendorSend).toHaveBeenCalledWith(phoneNumber, { text: 'hola' })
         })
     })
 
